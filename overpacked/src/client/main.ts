@@ -25,8 +25,10 @@ async function boot() {
   let sim = new Sim({ seed });
   view.attach(sim);
 
+  const onRestart: (() => void)[] = [];
   const restart = () => {
     const t0 = performance.now();
+    onRestart.forEach((f) => f());
     sim.free();
     seed++;
     sim = new Sim({ seed });
@@ -51,9 +53,10 @@ async function boot() {
   document.addEventListener('gesturestart', (e) => e.preventDefault());
 
   // Touch controls drive player 1 on this device (one player per phone).
-  const touch = new TouchControls(PLAYER_STYLE[0].color);
+  const touch = new TouchControls(view, () => sim, 0, PLAYER_STYLE[0].color);
   devices.touch = touch;
   touch.onFirstTouch = () => synth.start();
+  onRestart.push(() => touch.reset());
   buildTopBar(restart, () => debug.toggle());
 
   // Test hook: lets automated tests drive "simulated players" through the same
@@ -99,7 +102,9 @@ async function boot() {
     const tRender = performance.now();
     view.render(acc / DT, dt, sim.players.map((p) => (p.charging ? p.charge : 0)));
     const p1 = sim.players[0];
-    touch.update(!!p1.hold, p1.charging ? p1.charge : 0, p1.candidate >= 0);
+    const p2 = sim.players[1];
+    const partnerNear = Math.hypot(p1.xf.px - p2.xf.px, p1.xf.pz - p2.xf.pz) < TUNING.throw.shoveRange + 0.6;
+    touch.update(!!p1.hold, p1.charging ? p1.charge : 0, partnerNear);
     hud.update(dt, sim, view, devices.padOwner, touch.active);
     const renderMs = performance.now() - tRender;
 

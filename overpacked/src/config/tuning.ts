@@ -93,11 +93,6 @@ export const TUNING = {
     minPixelRatio: 0.75,
     targetFps: 55,
   },
-  touch: {
-    stickRadius: 58, // px, how far the thumb travels for full speed
-    deadZone: 0.12,
-    buttonScale: 1, // multiplies on-screen button size
-  },
 };
 
 export type Tuning = typeof TUNING;

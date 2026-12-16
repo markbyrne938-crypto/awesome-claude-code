@@ -42,6 +42,10 @@ export class GameView {
   private maxPixelRatio: number;
   pixelRatio: number;
   private fpsWindow = { frames: 0, time: 0, good: 0 };
+  private pickables: THREE.Mesh[] = [];
+  private raycaster = new THREE.Raycaster();
+  private marker: THREE.Mesh;
+  private markerLife = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     // Phones: no MSAA (high-DPI screens hide jaggies) and a smaller shadow map.
@@ -71,6 +75,14 @@ export class GameView {
     this.setShadowArea(TUNING.render.shadowArea);
 
     this.fx = new Fx(this.scene);
+    // Ground marker for tap-to-move.
+    this.marker = new THREE.Mesh(
+      new THREE.RingGeometry(0.28, 0.4, 24),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, depthWrite: false }),
+    );
+    this.marker.rotation.x = -Math.PI / 2;
+    this.marker.visible = false;
+    this.scene.add(this.marker);
     this.buildEnvironment();
     this.resize();
   }
@@ -168,6 +180,7 @@ export class GameView {
     for (const it of this.items) { this.scene.remove(it.group); it.mat.dispose(); (it.group.children[0] as THREE.Mesh).geometry.dispose(); }
     for (const c of this.chars) this.scene.remove(c.root);
     this.items = [];
+    this.pickables = [];
     this.chars.length = 0;
     this.roofMats = [];
     const old = this.scene.getObjectByName('van');
@@ -182,7 +195,9 @@ export class GameView {
     const roofY = TUNING.van.floorHeight + TUNING.van.cargoHeight;
     // The roof fades when someone is inside so the camera can see in.
     const isRoof = (p: (typeof parts)[number]) => (p.pos?.[1] ?? 0) > roofY - 0.01 && p.size[1] < 0.2;
-    van.add(bakedMesh(parts.filter((p) => !isRoof(p))));
+    const vanBody = bakedMesh(parts.filter((p) => !isRoof(p)));
+    van.add(vanBody);
+    this.pickables.push(vanBody);
     for (const p of parts.filter(isRoof)) {
       const m = partMesh(p);
       const mat = (m.material as THREE.MeshStandardMaterial).clone();
@@ -198,7 +213,10 @@ export class GameView {
       // One mesh per item; its own material so the grab highlight glows this item only.
       const mat = vertexColorMaterial();
       const group = new THREE.Group();
-      group.add(bakedMesh(it.def.parts, mat));
+      const mesh = bakedMesh(it.def.parts, mat);
+      mesh.userData.itemId = it.id;
+      group.add(mesh);
+      this.pickables.push(mesh);
       this.scene.add(group);
       this.items.push({ group, pulse: 0, mat });
     }
@@ -304,6 +322,13 @@ export class GameView {
     this.camDist += (f.dist - this.camDist) * k;
     _p.set(0, Math.sin(c.pitch), Math.cos(c.pitch)).multiplyScalar(this.camDist).add(this.camTarget);
     this.fx.update(dt);
+    if (this.marker.visible) {
+      this.markerLife -= dt;
+      const k = Math.min(1, this.markerLife / 0.25);
+      (this.marker.material as THREE.MeshBasicMaterial).opacity = 0.85 * k;
+      this.marker.scale.setScalar(1 + 0.1 * Math.sin(performance.now() / 120));
+      if (this.markerLife <= 0) this.marker.visible = false;
+    }
     if (this.fx.shake > 0) {
       const s = this.fx.shake * this.fx.shake;
       _p.x += (Math.random() - 0.5) * s;
@@ -317,6 +342,35 @@ export class GameView {
 
     this.renderer.render(this.scene, this.camera);
   }
+
+  /**
+   * What is under a screen point (CSS px)? An item, or a point on the van or
+   * ground. Used by touch controls.
+   */
+  pick(sx: number, sy: number): { item: number; x: number; y: number; z: number } | null {
+    const { w, h } = viewportSize();
+    this.raycaster.setFromCamera(new THREE.Vector2((sx / w) * 2 - 1, -(sy / h) * 2 + 1), this.camera);
+    const hits = this.raycaster.intersectObjects(this.pickables, false);
+    for (const hit of hits) {
+      const id = hit.object.userData.itemId;
+      if (typeof id === 'number') return { item: id, x: hit.point.x, y: hit.point.y, z: hit.point.z };
+      return { item: -1, x: hit.point.x, y: hit.point.y, z: hit.point.z };
+    }
+    // Ground plane
+    const r = this.raycaster.ray;
+    if (r.direction.y >= -1e-4) return null;
+    const t = -r.origin.y / r.direction.y;
+    return { item: -1, x: r.origin.x + r.direction.x * t, y: 0, z: r.origin.z + r.direction.z * t };
+  }
+
+  /** Show the tap-to-move ring at (x, z); `hold` keeps it until hidden. */
+  showMarker(x: number, y: number, z: number, color: string, hold = false) {
+    this.marker.position.set(x, y + 0.03, z);
+    (this.marker.material as THREE.MeshBasicMaterial).color.set(color);
+    this.marker.visible = true;
+    this.markerLife = hold ? 9999 : 0.6;
+  }
+  hideMarker() { this.markerLife = Math.min(this.markerLife, 0.25); }
 
   /** Project a world point to CSS pixels (for HUD prompts). */
   toScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {

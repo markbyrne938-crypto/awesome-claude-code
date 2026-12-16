@@ -38,55 +38,77 @@ const fail = (msg) => { throw new Error(msg); };
   if (!visible) fail('touch controls did not appear after first touch');
   await page.screenshot({ path: path.join(OUT, 'm1-landscape.png') });
 
-  // Thumbstick: drag up (towards the van) and, with a second finger, press JUMP.
-  const jumpBox = await page.locator('.b-jump').boundingBox();
-  const a = await st();
-  await touch('touchStart', [[110, 300, 1]]);
-  for (let i = 1; i <= 6; i++) { await touch('touchMove', [[110, 300 - i * 12, 1]]); await page.waitForTimeout(30); }
-  await page.waitForTimeout(400);
-  const mid = await st();
-  await touch('touchStart', [[110, 228, 1], [jumpBox.x + jumpBox.width / 2, jumpBox.y + jumpBox.height / 2, 2]]);
-  await page.waitForTimeout(150);
-  const air = await st();
-  await touch('touchEnd', []);
-  console.log(`stick: P1 moved ${(a.p[0].z - mid.p[0].z).toFixed(2)} m towards van; jump while moving lifted ${(air.p[0].y - mid.p[0].y).toFixed(2)} m`);
-  if (a.p[0].z - mid.p[0].z < 0.8) fail('thumbstick did not move player 1');
-  if (air.p[0].y - mid.p[0].y < 0.2) fail('multi-touch jump did not register');
-  if (Math.abs(a.p[1].x - mid.p[1].x) > 0.05) fail('touch moved player 2, should only drive player 1');
-
-  // Grab the gnome with the GRAB button, then charge and throw with THROW.
-  await page.evaluate(() => {
-    const s = window.__overpacked.sim;
-    const g = s.items.find((i) => i.def.id === 'gnome');
-    const t = g.body.translation();
-    s.placePlayer(0, t.x, t.z + 0.95, Math.PI);
-  });
-  await page.waitForTimeout(300);
   const tap = async (sel, holdMs = 80) => {
     const b = await page.locator(sel).boundingBox();
     await touch('touchStart', [[b.x + b.width / 2, b.y + b.height / 2, 3]]);
     await page.waitForTimeout(holdMs);
     await touch('touchEnd', []);
   };
-  await tap('.b-grab');
+  const proj = (x, y, z) => page.evaluate(([x, y, z]) => window.__overpacked.project(x, y, z), [x, y, z]);
+  const visibleBtns = () => page.evaluate(() => [...document.querySelectorAll('#touch .tbtn:not(.hidden)')].map((b) => b.dataset.b));
+  const waitFor = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await page.waitForTimeout(100); } return false; };
+
+  console.log(`buttons with empty hands: ${(await visibleBtns()).join(', ')}`);
+
+  // 1. Hold a finger on the ground ahead of P1: they walk towards it, stop on release.
+  const a = await st();
+  const ahead = await proj(a.p[0].x, 0, a.p[0].z - 4);
+  await touch('touchStart', [[ahead.x, ahead.y, 1]]);
+  await page.waitForTimeout(700);
+  const mid = await st();
+  await touch('touchEnd', []);
   await page.waitForTimeout(400);
-  const held = await st();
-  if (held.p[0].hold < 0) fail('GRAB button did not pick up the gnome');
-  const labels = await page.evaluate(() => ({
-    grab: document.querySelector('.b-grab span').textContent,
-    turnVisible: !document.querySelector('.b-rotate').classList.contains('hidden'),
-  }));
-  console.log(`grab: holding item ${held.p[0].hold}, button now says ${labels.grab}, turn button visible: ${labels.turnVisible}`);
-  if (labels.grab !== 'DROP' || !labels.turnVisible) fail('context-sensitive buttons did not update');
-  const tb = await page.locator('.b-throw').boundingBox();
-  await touch('touchStart', [[tb.x + tb.width / 2, tb.y + tb.height / 2, 4]]);
+  const after = await st();
+  await page.waitForTimeout(300);
+  const settled = await st();
+  console.log(`hold-to-walk: moved ${(a.p[0].z - mid.p[0].z).toFixed(2)} m; drift after release ${Math.abs(settled.p[0].z - after.p[0].z).toFixed(2)} m`);
+  if (a.p[0].z - mid.p[0].z < 1) fail('holding a finger on the ground did not walk player 1');
+  if (Math.abs(settled.p[0].z - after.p[0].z) > 0.1) fail('player kept walking after the finger lifted');
+  if (Math.abs(a.p[1].x - mid.p[1].x) > 0.05) fail('touch moved player 2, should only drive player 1');
+
+  // 2. Tap the gnome: P1 walks over and picks it up.
+  const gnome = await page.evaluate(() => { const g = window.__overpacked.sim.items.find((i) => i.def.id === 'gnome'); return { id: g.id, x: g.xf.px, y: g.xf.py, z: g.xf.pz }; });
+  const gs = await proj(gnome.x, gnome.y, gnome.z);
+  await touch('touchStart', [[gs.x, gs.y, 1]]);
+  await page.waitForTimeout(60);
+  await touch('touchEnd', []);
+  const got = await waitFor(async () => (await st()).p[0].hold === gnome.id, 8000);
+  if (!got) fail('tapping the gnome did not walk over and pick it up');
+  await page.waitForTimeout(200);
+  const holdingBtns = await visibleBtns();
+  console.log(`tap-to-grab: picked up the gnome; buttons now: ${holdingBtns.join(', ')}`);
+  if (!holdingBtns.includes('throw') || !holdingBtns.includes('drop') || holdingBtns.includes('jump')) fail('contextual buttons wrong while holding');
+  await page.screenshot({ path: path.join(OUT, 'm2-holding.png') });
+
+  // 3. Multi-touch: walk with one finger while charging THROW with another, then release to throw.
+  const now = await st();
+  const toVan = await proj(now.p[0].x, 0, now.p[0].z - 4);
+  const tb = await page.locator('#touch [data-b="throw"]').boundingBox();
+  const tbc = [tb.x + tb.width / 2, tb.y + tb.height / 2];
+  await touch('touchStart', [[toVan.x, toVan.y, 1]]);
+  await touch('touchStart', [[toVan.x, toVan.y, 1], [tbc[0], tbc[1], 2]]);
   await page.waitForTimeout(600);
-  await page.screenshot({ path: path.join(OUT, 'm2-charging.png') });
+  const charging = await st();
+  await page.screenshot({ path: path.join(OUT, 'm3-charging.png') });
   await touch('touchEnd', []);
   await page.waitForTimeout(300);
   const thrown = await st();
-  if (thrown.p[0].hold >= 0) fail('THROW did not release the item');
-  console.log('throw: released OK');
+  console.log(`walk + charge: moved ${(now.p[0].z - charging.p[0].z).toFixed(2)} m while charging to ${(charging.p[0].charge * 100).toFixed(0)}%; released: ${thrown.p[0].hold < 0}`);
+  if (now.p[0].z - charging.p[0].z < 0.5 || charging.p[0].charge < 0.3) fail('multi-touch walk + charge did not work');
+  if (thrown.p[0].hold >= 0) fail('releasing THROW did not throw');
+
+  // 4. Tap a spot: walk there and stop.
+  const b4 = await st();
+  const dest = { x: b4.p[0].x + 2.5, z: b4.p[0].z + 1.5 };
+  const ds = await proj(dest.x, 0, dest.z);
+  await touch('touchStart', [[ds.x, ds.y, 1]]);
+  await page.waitForTimeout(60);
+  await touch('touchEnd', []);
+  await page.waitForTimeout(2200);
+  const arrived = await st();
+  const miss = Math.hypot(arrived.p[0].x - dest.x, arrived.p[0].z - dest.z);
+  console.log(`tap-to-walk: ended ${miss.toFixed(2)} m from the tapped spot`);
+  if (miss > 0.6) fail('tap-to-walk did not reach the tapped spot');
 
   const ls = await st();
   console.log(`landscape: ${ls.stats.fps} fps (software GL), ${ls.stats.drawCalls} draw calls, pixel ratio ${ls.stats.pixelRatio}, physics ${ls.stats.stepMs} ms`);
