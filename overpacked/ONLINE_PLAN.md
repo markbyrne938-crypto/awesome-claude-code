@@ -1,6 +1,6 @@
 # Online play for two phones: plan and cost estimate
 
-Status: **proposal, waiting for approval.** No online code has been written.
+Status: **approved and built** (the P2P host approach below). See PROGRESS.md, "Online play (as built)", for what exists and how it's tested.
 
 ## Goal
 Two people, each on their own phone, play together in one game. No accounts, and no matchmaking with strangers.

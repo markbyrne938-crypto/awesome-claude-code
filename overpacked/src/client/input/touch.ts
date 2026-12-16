@@ -1,5 +1,5 @@
 import type { RawInput } from './devices';
-import type { Sim } from '../../sim/sim';
+import type { WorldView as Sim } from '../../sim/view-state';
 import type { GameView } from '../render/scene';
 
 type Btn = 'throw' | 'drop' | 'rotate' | 'tilt' | 'jump' | 'shove';
@@ -64,12 +64,18 @@ export class TouchControls {
     window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.activate(); }, { capture: true });
   }
 
-  activate() {
-    if (this.active) return;
-    this.active = true;
-    document.body.classList.add('touch-on');
-    this.onFirstTouch();
+  /** Show the touch UI. fromGesture=false (phones at load) skips the audio unlock, which needs a real touch. */
+  activate(fromGesture = true) {
+    if (!this.active) {
+      this.active = true;
+      document.body.classList.add('touch-on');
+    }
+    if (fromGesture && !this.touched) {
+      this.touched = true;
+      this.onFirstTouch();
+    }
   }
+  private touched = false;
 
   // ---------------------------------------------------------------- gestures
 
@@ -134,6 +140,14 @@ export class TouchControls {
       const hit = this.view.pick(e.clientX, e.clientY);
       if (hit) this.view.showMarker(hit.x, hit.y, hit.z, this.color);
     }
+  }
+
+  /** Which player this device controls (online guests control player 2). */
+  setPlayer(pid: number, color: string) {
+    this.pid = pid;
+    this.color = color;
+    this.el.style.setProperty('--c', color);
+    this.reset();
   }
 
   /** Forget any walk target (e.g. after a restart). */

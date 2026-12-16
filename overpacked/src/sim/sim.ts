@@ -11,8 +11,8 @@ import { updateHolds } from './characters/carry';
 
 export const DT = 1 / 60;
 
-export interface Xf { px: number; py: number; pz: number; qx: number; qy: number; qz: number; qw: number }
-const xf = (): Xf => ({ px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
+import { newXf as xf, type Xf, type WorldView } from './view-state';
+export type { Xf } from './view-state';
 
 export interface ItemEntity {
   id: number;
@@ -56,7 +56,7 @@ export function initPhysics(): Promise<void> {
  * The whole game state. No rendering, no DOM, no input devices: step() takes
  * one PlayerInput per player and advances exactly one 1/60 s tick.
  */
-export class Sim {
+export class Sim implements WorldView {
   readonly world: RAPIER.World;
   readonly rng: Rng;
   readonly players: PlayerEntity[] = [];

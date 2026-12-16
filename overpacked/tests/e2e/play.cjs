@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-const URL = process.env.OP_URL || 'http://127.0.0.1:5173/';
+const URL = process.env.OP_URL || 'http://127.0.0.1:5173/?local&seed=1';
 const OUT = path.join(__dirname, '../../test-output');
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -122,6 +122,6 @@ fs.mkdirSync(OUT, { recursive: true });
     console.error('Console errors/warnings:\n' + real.join('\n'));
     process.exit(1);
   }
-  if (end.inVan < 2) { console.error('Expected at least one item in the van'); process.exit(1); }
+  if (end.inVan < 2) { console.error('Expected at least two items in the van'); process.exit(1); }
   console.log('E2E OK');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -6,7 +6,7 @@ const { chromium, devices } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 
-const URL = process.env.OP_URL || 'http://127.0.0.1:5173/';
+const URL = process.env.OP_URL || 'http://127.0.0.1:5173/?local&seed=1';
 const OUT = path.join(__dirname, '../../test-output');
 fs.mkdirSync(OUT, { recursive: true });
 const fail = (msg) => { throw new Error(msg); };

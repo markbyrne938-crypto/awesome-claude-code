@@ -41,6 +41,8 @@ export class Devices {
   /** Fired once per key press for menu-type keys (restart, debug panel). */
   onCommand: (cmd: 'restart' | 'debug' | 'help') => void = () => {};
   padOwner: (number | null)[] = [null, null]; // gamepad index per player
+  /** Online: this device controls one player, so the first pad drives it. */
+  singlePlayer = false;
   /** First user gesture (needed to start Web Audio). */
   onFirstGesture: () => void = () => {};
   private gestured = false;
@@ -87,7 +89,7 @@ export class Devices {
   private assignPads(pads: (Gamepad | null)[]) {
     const connected = pads.filter((p): p is Gamepad => !!p && p.connected).map((p) => p.index);
     if (connected.length >= 2) this.padOwner = [connected[0], connected[1]];
-    else if (connected.length === 1) this.padOwner = [null, connected[0]];
+    else if (connected.length === 1) this.padOwner = this.singlePlayer ? [connected[0], null] : [null, connected[0]];
     else this.padOwner = [null, null];
   }
 

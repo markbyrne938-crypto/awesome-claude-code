@@ -18,8 +18,8 @@ export interface PlayerEntity {
   id: number;
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
-  xf: import('../sim').Xf;
-  prev: import('../sim').Xf;
+  xf: import('../view-state').Xf;
+  prev: import('../view-state').Xf;
   facing: number; // yaw, 0 = +Z
   hold: Hold | null;
   charge: number; // 0..1 throw charge

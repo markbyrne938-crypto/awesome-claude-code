@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TUNING } from '../../config/tuning';
-import type { Sim, Xf } from '../../sim/sim';
+import type { WorldView as Sim, Xf } from '../../sim/view-state';
 import { yardFence } from '../../sim/sim';
 import { vanParts, rampPart } from '../../sim/van';
 import { partsGroup, partMesh, material, bakedMesh, vertexColorMaterial } from './meshes';
@@ -43,6 +43,8 @@ export class GameView {
   pixelRatio: number;
   private fpsWindow = { frames: 0, time: 0, good: 0 };
   private pickables: THREE.Mesh[] = [];
+  /** Players whose grab target glows (null = everyone). Online: just the local player. */
+  highlightFor: number[] | null = null;
   private raycaster = new THREE.Raycaster();
   private marker: THREE.Mesh;
   private markerLife = 0;
@@ -290,7 +292,7 @@ export class GameView {
 
     // Items
     let anyInside = false;
-    const candidates = new Set(sim.players.map((p) => p.candidate));
+    const candidates = new Set(sim.players.filter((p) => !this.highlightFor || this.highlightFor.includes(p.id)).map((p) => p.candidate));
     sim.items.forEach((it, i) => {
       const v = this.items[i];
       applyXf(v.group, it.prev, it.xf, alpha);
