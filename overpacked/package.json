@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.sim.json && tsc -p tsconfig.json",
     "test": "vitest run",
-    "e2e": "node tests/e2e/play.cjs"
+    "e2e": "node tests/e2e/play.cjs",
+    "e2e:mobile": "node tests/e2e/mobile.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

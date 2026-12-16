@@ -26,6 +26,7 @@ export const KEY_LABELS = [
   { move: 'Arrows', jump: 'R-Shift', grab: '.', throw: '/', rotate: ',', tilt: ';' },
 ];
 export const PAD_LABELS = { move: 'Stick', jump: 'A', grab: 'X', throw: 'B', rotate: 'LB', tilt: 'RB' };
+export const TOUCH_LABELS = { move: 'Stick', jump: 'JUMP', grab: '✋', throw: 'THROW', rotate: '↻', tilt: '⤵' };
 
 export interface RawInput {
   x: number; // camera-space right
@@ -35,6 +36,8 @@ export interface RawInput {
 
 export class Devices {
   private down = new Set<string>();
+  /** On-screen touch controls; they drive player 1 on this device. */
+  touch: { read(): RawInput | null; active: boolean } | null = null;
   /** Fired once per key press for menu-type keys (restart, debug panel). */
   onCommand: (cmd: 'restart' | 'debug' | 'help') => void = () => {};
   padOwner: (number | null)[] = [null, null]; // gamepad index per player
@@ -102,25 +105,30 @@ export class Devices {
     const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
     this.assignPads(pads);
     const out: RawInput[] = [this.keyboard(0), this.keyboard(1)];
+    const t = this.touch?.read();
+    if (t) out[0] = mergeRaw(out[0], t);
     for (let i = 0; i < 2; i++) {
       const idx = this.padOwner[i];
       const p = idx !== null ? pads[idx] : null;
       if (!p) continue;
       const g = this.pad(p);
       if (g.x || g.y || g.jump || g.grab || g.throw || g.rotate || g.tilt) this.gesture();
-      const kb = out[i];
-      out[i] = {
-        x: Math.abs(g.x) > Math.abs(kb.x) ? g.x : kb.x,
-        y: Math.abs(g.y) > Math.abs(kb.y) ? g.y : kb.y,
-        jump: kb.jump || g.jump, grab: kb.grab || g.grab, throw: kb.throw || g.throw,
-        rotate: kb.rotate || g.rotate, tilt: kb.tilt || g.tilt,
-      };
+      out[i] = mergeRaw(out[i], g);
       const start = !!p.buttons[9]?.pressed;
       if (start && !this.padPrevStart[idx!]) this.onCommand('restart');
       this.padPrevStart[idx!] = start;
     }
     return out;
   }
+}
+
+function mergeRaw(a: RawInput, b: RawInput): RawInput {
+  const useB = Math.hypot(b.x, b.y) > Math.hypot(a.x, a.y);
+  return {
+    x: useB ? b.x : a.x, y: useB ? b.y : a.y,
+    jump: a.jump || b.jump, grab: a.grab || b.grab, throw: a.throw || b.throw,
+    rotate: a.rotate || b.rotate, tilt: a.tilt || b.tilt,
+  };
 }
 
 /** Camera-space stick to world-space PlayerInput, given the camera's yaw. */

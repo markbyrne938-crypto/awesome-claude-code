@@ -65,3 +65,60 @@ kbd {
 #debug .dbg-stats { color: #b8f2a0; }
 #debug .dbg-hint { opacity: 0.6; }
 .fatal { position: fixed; inset: 20px; background: #fff; color: #c00; padding: 20px; white-space: pre-wrap; }
+
+/* ------------------------------------------------------------ mobile / touch */
+html, body { height: 100dvh; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#game { height: 100dvh; }
+
+#touch { position: fixed; inset: 0; display: none; touch-action: none; z-index: 5; --s: 1; }
+body.touch-on #touch { display: block; }
+body.touch-on .help .card { display: none; }
+#touch .stick-zone { position: absolute; left: 0; top: 0; bottom: 0; width: 55%; }
+#touch .stick-base {
+  position: absolute; left: 0; top: 0; width: calc(120px * var(--s)); height: calc(120px * var(--s));
+  border-radius: 50%; background: #ffffff33; border: 3px solid #ffffff88; pointer-events: none;
+  /* idle position: bottom-left, shown faintly as a hint */
+  transform: translate(calc(env(safe-area-inset-left) + 110px), calc(100dvh - 120px)) translate(-50%, -50%);
+  opacity: 0.55; transition: opacity 0.2s;
+}
+#touch.sticking .stick-base { opacity: 1; transition: none; }
+#touch .stick-knob {
+  position: absolute; left: 50%; top: 50%; width: calc(56px * var(--s)); height: calc(56px * var(--s));
+  margin: calc(-28px * var(--s)); border-radius: 50%; background: var(--c); box-shadow: 0 3px 0 #0004;
+}
+#touch .tbtn {
+  position: absolute; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #fffdf6e6; color: #2b2d42; font-weight: bold; box-shadow: 0 4px 0 #2b2d4255; touch-action: none;
+  transition: transform 0.06s, opacity 0.15s;
+}
+#touch .tbtn span { font-size: calc(15px * var(--s)); pointer-events: none; }
+#touch .tbtn small { font-size: calc(10px * var(--s)); opacity: 0.7; pointer-events: none; }
+#touch .tbtn.down { transform: scale(0.9); background: var(--c); color: #fff; box-shadow: 0 1px 0 #2b2d4255; }
+#touch .tbtn.hidden { opacity: 0; pointer-events: none; }
+#touch .tbtn.ready { animation: ready 0.8s ease-in-out infinite; }
+@keyframes ready { 50% { box-shadow: 0 4px 0 #2b2d4255, 0 0 0 6px var(--c); } }
+#touch .b-throw { width: calc(92px * var(--s)); height: calc(92px * var(--s)); right: calc(env(safe-area-inset-right) + 18px); bottom: calc(env(safe-area-inset-bottom) + 22px); }
+#touch .b-grab { width: calc(84px * var(--s)); height: calc(84px * var(--s)); right: calc(env(safe-area-inset-right) + 122px * var(--s)); bottom: calc(env(safe-area-inset-bottom) + 18px); }
+#touch .b-jump { width: calc(64px * var(--s)); height: calc(64px * var(--s)); right: calc(env(safe-area-inset-right) + 32px); bottom: calc(env(safe-area-inset-bottom) + 128px * var(--s)); }
+#touch .b-rotate { width: calc(54px * var(--s)); height: calc(54px * var(--s)); right: calc(env(safe-area-inset-right) + 128px * var(--s)); bottom: calc(env(safe-area-inset-bottom) + 118px * var(--s)); }
+#touch .b-tilt { width: calc(54px * var(--s)); height: calc(54px * var(--s)); right: calc(env(safe-area-inset-right) + 196px * var(--s)); bottom: calc(env(safe-area-inset-bottom) + 84px * var(--s)); }
+#touch .ring {
+  position: absolute; inset: -5px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(var(--c) var(--p, 0%), transparent 0); -webkit-mask: radial-gradient(circle, transparent 62%, #000 63%); mask: radial-gradient(circle, transparent 62%, #000 63%);
+}
+.topbar { position: fixed; top: calc(env(safe-area-inset-top) + 10px); left: calc(env(safe-area-inset-left) + 10px); display: flex; gap: 8px; z-index: 6; }
+.topbar button {
+  pointer-events: auto; border: 0; border-radius: 12px; background: #fffdf6e6; color: #2b2d42; font: bold 14px system-ui, sans-serif;
+  padding: 8px 12px; box-shadow: 0 3px 0 #2b2d4244; touch-action: manipulation;
+}
+body:not(.touch-on) .topbar { display: none; }
+@media (max-height: 500px) {
+  .counter { padding: 2px 12px 4px; min-width: 110px; top: 6px; }
+  .counter span { font-size: 10px; }
+  .counter b { font-size: 22px; }
+  .prompt { font-size: 12px; }
+}
+@media (max-width: 520px) {
+  .counter { top: calc(env(safe-area-inset-top) + 58px); }
+  .toast { top: calc(env(safe-area-inset-top) + 130px); }
+}

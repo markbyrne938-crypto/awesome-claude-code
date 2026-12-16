@@ -8,6 +8,8 @@ import { Synth } from './audio/synth';
 import { Hud } from './ui/hud';
 import { DebugPanel } from './ui/debug-panel';
 import * as bots from '../sim/bot';
+import { TouchControls } from './input/touch';
+import { PLAYER_STYLE } from './render/characters';
 
 const MAX_STEPS_PER_FRAME = 5; // avoid the spiral of death after a stall
 
@@ -38,7 +40,21 @@ async function boot() {
     if (cmd === 'help') hud.toggleHelp();
   };
   devices.onFirstGesture = () => synth.start();
-  window.addEventListener('resize', () => view.resize());
+  const onResize = () => view.resize();
+  window.addEventListener('resize', onResize);
+  window.visualViewport?.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
+  // Mobile browsers suspend audio in the background; resume on return and on taps.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) synth.resume(); });
+  window.addEventListener('pointerup', () => synth.resume());
+  // iOS: block pinch-zoom gestures over the game.
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+  // Touch controls drive player 1 on this device (one player per phone).
+  const touch = new TouchControls(PLAYER_STYLE[0].color);
+  devices.touch = touch;
+  touch.onFirstTouch = () => synth.start();
+  buildTopBar(restart, () => debug.toggle());
 
   // Test hook: lets automated tests drive "simulated players" through the same
   // input path as real devices, and read the state.
@@ -47,9 +63,10 @@ async function boot() {
     get sim() { return sim; },
     setInputOverride(fn: ((sim: Sim) => PlayerInput[]) | null) { override = fn; },
     restart,
-    stats: { fps: 0, stepMs: 0, renderMs: 0 },
+    stats: { fps: 0, stepMs: 0, renderMs: 0, drawCalls: 0, pixelRatio: 0 },
     TUNING,
     bots,
+    project: (x: number, y: number, z: number) => view.toScreen(x, y, z),
   };
   (window as unknown as { __overpacked: typeof hook }).__overpacked = hook;
 
@@ -81,7 +98,9 @@ async function boot() {
 
     const tRender = performance.now();
     view.render(acc / DT, dt, sim.players.map((p) => (p.charging ? p.charge : 0)));
-    hud.update(dt, sim, view, devices.padOwner);
+    const p1 = sim.players[0];
+    touch.update(!!p1.hold, p1.charging ? p1.charge : 0, p1.candidate >= 0);
+    hud.update(dt, sim, view, devices.padOwner, touch.active);
     const renderMs = performance.now() - tRender;
 
     fpsFrames++;
@@ -90,13 +109,37 @@ async function boot() {
       hook.stats.fps = Math.round(fpsFrames / fpsTime);
       hook.stats.stepMs = +stepMs.toFixed(2);
       hook.stats.renderMs = +renderMs.toFixed(2);
-      debug.setStats(`${hook.stats.fps} fps · physics ${hook.stats.stepMs} ms · render ${hook.stats.renderMs} ms · ${sim.items.length} items`);
+      hook.stats.drawCalls = view.renderer.info.render.calls;
+      hook.stats.pixelRatio = view.pixelRatio;
+      debug.setStats(`${hook.stats.fps} fps · physics ${hook.stats.stepMs} ms · render ${hook.stats.renderMs} ms · ${hook.stats.drawCalls} draws · res ×${view.pixelRatio} · ${sim.items.length} items`);
       fpsFrames = 0;
       fpsTime = 0;
     }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+}
+
+/** Touch-only buttons: restart, fullscreen (where supported), tuning (with ?debug in the URL). */
+function buildTopBar(restart: () => void, toggleDebug: () => void) {
+  const bar = document.createElement('div');
+  bar.className = 'topbar';
+  const add = (label: string, fn: () => void) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', fn);
+    bar.appendChild(b);
+  };
+  add('⟲ Restart', restart);
+  const root = document.documentElement;
+  if (root.requestFullscreen) {
+    add('⛶', () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    });
+  }
+  if (location.search.includes('debug')) add('⚙', toggleDebug);
+  document.body.appendChild(bar);
 }
 
 function handleEvents(events: SimEvent[], view: GameView, synth: Synth) {
@@ -108,10 +151,10 @@ function handleEvents(events: SimEvent[], view: GameView, synth: Synth) {
         synth.thud(s);
         view.pulseItem(e.item, 0.02 + s * 0.06);
         if (s > 0.15) view.fx.dust(e.x, Math.max(0, e.y - 0.4), e.z, s);
-        if (e.force > t.shakeForce) view.fx.addShake(0.15 + s * 0.25);
+        if (e.force > t.shakeForce) { view.fx.addShake(0.15 + s * 0.25); navigator.vibrate?.(25); }
         break;
       }
-      case 'grab': synth.grab(); view.chars[e.player]?.kick(-1.2); break;
+      case 'grab': synth.grab(); view.chars[e.player]?.kick(-1.2); if (e.player === 0) navigator.vibrate?.(15); break;
       case 'release': if (e.reason === 'break') synth.strain(); else if (e.reason === 'drop') synth.drop(); break;
       case 'throw': synth.throwWhoosh(e.power); view.chars[e.player]?.kick(1.5 * e.power); break;
       case 'shove': synth.shove(); view.chars[e.player]?.kick(1.2); break;

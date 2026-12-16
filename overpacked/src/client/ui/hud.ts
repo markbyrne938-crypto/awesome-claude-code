@@ -1,7 +1,7 @@
 import type { Sim } from '../../sim/sim';
 import type { GameView } from '../render/scene';
 import { PLAYER_STYLE } from '../render/characters';
-import { KEY_LABELS, PAD_LABELS } from '../input/devices';
+import { KEY_LABELS, PAD_LABELS, TOUCH_LABELS } from '../input/devices';
 
 /**
  * Minimal HUD: a load counter, a button prompt over whatever each player
@@ -44,7 +44,7 @@ export class Hud {
     this.helpTimer = this.helpTimer > 0 ? 0 : 9999;
   }
 
-  update(dt: number, sim: Sim, view: GameView, padOwner: (number | null)[]) {
+  update(dt: number, sim: Sim, view: GameView, padOwner: (number | null)[], touchP1 = false) {
     const inVan = sim.itemsInVan();
     const counter = `<span>In the van</span><b>${inVan} / ${sim.items.length}</b>`;
     if (counter !== this.lastCounter) {
@@ -57,7 +57,7 @@ export class Hud {
     }
 
     sim.players.forEach((p, i) => {
-      const labels = padOwner[i] !== null ? PAD_LABELS : KEY_LABELS[i];
+      const labels = i === 0 && touchP1 ? TOUCH_LABELS : padOwner[i] !== null ? PAD_LABELS : KEY_LABELS[i];
       const prompt = this.prompts[i];
       if (p.candidate >= 0) {
         const it = sim.items[p.candidate];
@@ -66,7 +66,7 @@ export class Hud {
         prompt.innerHTML = `<kbd>${labels.grab}</kbd> ${it.def.name}${two}`;
         // Offset the two players' prompts so they don't overlap on one item.
         prompt.style.transform = `translate(${s.x}px, ${s.y - (i === 1 && sim.players[0].candidate === p.candidate ? 26 : 0)}px) translate(-50%, -100%)`;
-        prompt.style.opacity = s.visible ? '1' : '0';
+        prompt.style.opacity = s.visible && !(i === 1 && touchP1) ? '1' : '0';
       } else {
         prompt.style.opacity = '0';
       }
@@ -83,7 +83,7 @@ export class Hud {
 
     this.helpTimer -= dt;
     this.help.style.opacity = this.helpTimer > 0 ? '1' : '0';
-    const helpKey = padOwner.join(',');
+    const helpKey = padOwner.join(',') + touchP1;
     if (helpKey === this.lastHelpKey) { this.tickToast(dt); return; }
     this.lastHelpKey = helpKey;
     this.help.innerHTML = [0, 1]
@@ -95,7 +95,9 @@ export class Hud {
           <span><kbd>${l.grab}</kbd> grab / drop</span><span><kbd>${l.throw}</kbd> hold: throw</span>
           <span><kbd>${l.rotate}</kbd> turn <kbd>${l.tilt}</kbd> tip</span></div>`;
       })
-      .join('') + `<div class="goal">Get everything in the van! Heavy things need two. <kbd>H</kbd> help · <kbd>Backspace</kbd> restart</div>`;
+      .join('') + (touchP1
+        ? `<div class="goal">Get everything in the van! Heavy things need two.</div>`
+        : `<div class="goal">Get everything in the van! Heavy things need two. <kbd>H</kbd> help · <kbd>Backspace</kbd> restart</div>`);
     this.tickToast(dt);
   }
 

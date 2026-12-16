@@ -86,6 +86,17 @@ export const TUNING = {
     shadowArea: 16,
     pixelRatioMax: 2,
     squash: 0.18,
+    // Phones/tablets (coarse pointer) start lower and adapt to hold 60 fps.
+    mobilePixelRatioMax: 1.5,
+    mobileShadowMapSize: 1024,
+    adaptiveResolution: 1, // 1 = on: lower resolution when fps drops, raise it when there's headroom
+    minPixelRatio: 0.75,
+    targetFps: 55,
+  },
+  touch: {
+    stickRadius: 58, // px, how far the thumb travels for full speed
+    deadZone: 0.12,
+    buttonScale: 1, // multiplies on-screen button size
   },
 };
 

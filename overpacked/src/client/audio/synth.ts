@@ -9,8 +9,9 @@ export class Synth {
   private lastThud = 0;
   volume = 0.6;
 
+  /** Call from a user gesture (tap/key). Safe to call repeatedly. */
   start() {
-    if (this.ctx) return;
+    if (this.ctx) { this.resume(); return; }
     const ctx = new AudioContext();
     this.ctx = ctx;
     this.master = ctx.createGain();
@@ -21,6 +22,10 @@ export class Synth {
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  }
+
+  resume() {
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 
   private env(gain: GainNode, t: number, peak: number, attack: number, decay: number) {

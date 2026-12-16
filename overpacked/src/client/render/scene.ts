@@ -3,9 +3,10 @@ import { TUNING } from '../../config/tuning';
 import type { Sim, Xf } from '../../sim/sim';
 import { yardFence } from '../../sim/sim';
 import { vanParts, rampPart } from '../../sim/van';
-import { partsGroup, partMesh, material } from './meshes';
+import { partsGroup, partMesh, material, bakedMesh, vertexColorMaterial } from './meshes';
 import { CharacterView } from './characters';
 import { Fx } from './fx';
+import { IS_MOBILE, viewportSize } from '../platform';
 
 const _p = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
@@ -32,15 +33,21 @@ export class GameView {
   readonly camera: THREE.PerspectiveCamera;
   readonly fx: Fx;
   private sun: THREE.DirectionalLight;
-  private items: { group: THREE.Group; pulse: number; highlight: THREE.Mesh[] }[] = [];
+  private items: { group: THREE.Group; pulse: number; mat: THREE.MeshStandardMaterial }[] = [];
   readonly chars: CharacterView[] = [];
   private roofMats: THREE.MeshStandardMaterial[] = [];
   private camTarget = new THREE.Vector3(0, 0, 1);
   private camDist = 14;
   private sim: Sim | null = null;
+  private maxPixelRatio: number;
+  pixelRatio: number;
+  private fpsWindow = { frames: 0, time: 0, good: 0 };
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    // Phones: no MSAA (high-DPI screens hide jaggies) and a smaller shadow map.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !IS_MOBILE, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    this.maxPixelRatio = Math.min(window.devicePixelRatio, IS_MOBILE ? TUNING.render.mobilePixelRatioMax : TUNING.render.pixelRatioMax);
+    this.pixelRatio = this.maxPixelRatio;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -55,7 +62,7 @@ export class GameView {
     this.scene.add(hemi);
     this.sun = new THREE.DirectionalLight('#fff4dd', 2.4);
     this.sun.castShadow = true;
-    const sm = TUNING.render.shadowMapSize;
+    const sm = IS_MOBILE ? TUNING.render.mobileShadowMapSize : TUNING.render.shadowMapSize;
     this.sun.shadow.mapSize.set(sm, sm);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
@@ -75,7 +82,19 @@ export class GameView {
   }
 
   private buildEnvironment() {
-    const s = this.scene;
+    // Flat ground pieces (receive shadows only) and props (cast too) are each
+    // baked into a single mesh: 2 draw calls for the whole yard.
+    const ground = new THREE.Group();
+    const props = new THREE.Group();
+    this.buildGround(ground);
+    this.buildProps(props);
+    const g = bakedMesh(ground);
+    g.castShadow = false;
+    const p = bakedMesh(props);
+    this.scene.add(g, p);
+  }
+
+  private buildGround(s: THREE.Group) {
     const grass = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), material('#86c65a'));
     grass.rotation.x = -Math.PI / 2;
     grass.receiveShadow = true;
@@ -105,6 +124,9 @@ export class GameView {
       s.add(dash);
     }
 
+  }
+
+  private buildProps(s: THREE.Group) {
     // Picket fence matching the physics fence.
     for (const [x, z, hx, hz] of yardFence()) {
       const rail = partMesh({ shape: 'box', size: [hx * 2, 0.12, hz * 2], pos: [x, 0.55, z], color: '#ffffff' });
@@ -143,41 +165,42 @@ export class GameView {
   /** (Re)build meshes for a new simulation instance. */
   attach(sim: Sim) {
     this.sim = sim;
-    for (const it of this.items) this.scene.remove(it.group);
+    for (const it of this.items) { this.scene.remove(it.group); it.mat.dispose(); (it.group.children[0] as THREE.Mesh).geometry.dispose(); }
     for (const c of this.chars) this.scene.remove(c.root);
     this.items = [];
     this.chars.length = 0;
     this.roofMats = [];
     const old = this.scene.getObjectByName('van');
-    if (old) this.scene.remove(old);
+    if (old) {
+      this.scene.remove(old);
+      old.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
+    }
 
     const van = new THREE.Group();
     van.name = 'van';
-    const parts = vanParts();
+    const parts = [...vanParts(), rampPart()];
     const roofY = TUNING.van.floorHeight + TUNING.van.cargoHeight;
-    for (const p of [...parts, rampPart()]) {
+    // The roof fades when someone is inside so the camera can see in.
+    const isRoof = (p: (typeof parts)[number]) => (p.pos?.[1] ?? 0) > roofY - 0.01 && p.size[1] < 0.2;
+    van.add(bakedMesh(parts.filter((p) => !isRoof(p))));
+    for (const p of parts.filter(isRoof)) {
       const m = partMesh(p);
-      // The roof fades when someone is inside so the camera can see in.
-      if ((p.pos?.[1] ?? 0) > roofY - 0.01 && p.size[1] < 0.2) {
-        const mat = (m.material as THREE.MeshStandardMaterial).clone();
-        mat.transparent = true;
-        m.material = mat;
-        m.castShadow = true;
-        this.roofMats.push(mat);
-      }
+      const mat = (m.material as THREE.MeshStandardMaterial).clone();
+      mat.transparent = true;
+      m.material = mat;
+      this.roofMats.push(mat);
       van.add(m);
     }
     van.position.set(sim.vanXf.px, sim.vanXf.py, sim.vanXf.pz);
     this.scene.add(van);
 
     for (const it of sim.items) {
-      const group = partsGroup(it.def.parts);
-      const highlight: THREE.Mesh[] = [];
-      group.traverse((o) => { if ((o as THREE.Mesh).isMesh) highlight.push(o as THREE.Mesh); });
-      // Per-item material clones so the grab highlight can glow this item alone.
-      for (const m of highlight) m.material = (m.material as THREE.MeshStandardMaterial).clone();
+      // One mesh per item; its own material so the grab highlight glows this item only.
+      const mat = vertexColorMaterial();
+      const group = new THREE.Group();
+      group.add(bakedMesh(it.def.parts, mat));
       this.scene.add(group);
-      this.items.push({ group, pulse: 0, highlight });
+      this.items.push({ group, pulse: 0, mat });
     }
     for (const p of sim.players) {
       const c = new CharacterView(p.id);
@@ -193,11 +216,31 @@ export class GameView {
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, TUNING.render.pixelRatioMax));
+    const { w, h } = viewportSize();
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Adaptive resolution: every second, drop the pixel ratio a notch if we're
+   * below the target frame rate; creep back up after a few good seconds.
+   */
+  private adaptResolution(dt: number) {
+    const r = TUNING.render;
+    const f = this.fpsWindow;
+    f.frames++;
+    f.time += dt;
+    if (f.time < 1) return;
+    const fps = f.frames / f.time;
+    f.frames = 0;
+    f.time = 0;
+    if (!r.adaptiveResolution) return;
+    let next = this.pixelRatio;
+    if (fps < r.targetFps) { next = Math.max(r.minPixelRatio, this.pixelRatio - 0.25); f.good = 0; }
+    else if (++f.good >= 4) { next = Math.min(this.maxPixelRatio, this.pixelRatio + 0.25); f.good = 0; }
+    if (next !== this.pixelRatio) { this.pixelRatio = next; this.resize(); }
   }
 
   private framing(): { target: THREE.Vector3; dist: number } {
@@ -209,7 +252,9 @@ export class GameView {
     target.lerp(vanCentre, c.vanBias);
     const spread = Math.hypot(a.px - b.px, a.pz - b.pz);
     const vanSpread = Math.max(target.distanceTo(vanCentre) - 3, 0);
-    return { target, dist: c.minDistance + Math.max(spread, vanSpread) * c.distancePerMetre };
+    // Narrow (portrait) screens need to pull back to fit the same width.
+    const aspectK = THREE.MathUtils.clamp(Math.pow(1.6 / this.camera.aspect, 0.65), 1, 2.2);
+    return { target, dist: (c.minDistance + Math.max(spread, vanSpread) * c.distancePerMetre) * aspectK };
   }
 
   snapCamera() {
@@ -222,6 +267,7 @@ export class GameView {
     const sim = this.sim;
     if (!sim) return;
     const c = TUNING.camera;
+    this.adaptResolution(dt);
     if (this.camera.fov !== c.fov) { this.camera.fov = c.fov; this.camera.updateProjectionMatrix(); }
 
     // Items
@@ -233,7 +279,7 @@ export class GameView {
       v.pulse = Math.max(0, v.pulse - dt * 0.6);
       v.group.scale.setScalar(1 + v.pulse);
       const glow = candidates.has(i) ? 0.25 + 0.12 * Math.sin(performance.now() / 120) : it.holders.length ? 0.08 : 0;
-      for (const m of v.highlight) (m.material as THREE.MeshStandardMaterial).emissive.setScalar(glow);
+      v.mat.emissive.setScalar(glow);
     });
 
     // Players
@@ -275,9 +321,10 @@ export class GameView {
   /** Project a world point to CSS pixels (for HUD prompts). */
   toScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
     _p.set(x, y, z).project(this.camera);
+    const { w, h } = viewportSize();
     return {
-      x: (_p.x * 0.5 + 0.5) * window.innerWidth,
-      y: (-_p.y * 0.5 + 0.5) * window.innerHeight,
+      x: (_p.x * 0.5 + 0.5) * w,
+      y: (-_p.y * 0.5 + 0.5) * h,
       visible: _p.z < 1,
     };
   }
