@@ -39,7 +39,13 @@ The simulation is already headless and input-driven, so either phone can run it.
 
 Because the simulation is headless, switching later is cheap. The same `Sim` runs in Node (the headless tests already do), so a dedicated server would be about a week of extra work.
 
-## Cost estimate
+## Cost estimate at the expected usage: under 100 hours of play a month
+- **Traffic:** about 100 hours × 60 MB ≈ 6 GB a month, and only the relayed share of that counts for TURN. That's about 0.6% of Cloudflare's 1,000 GB free TURN allowance.
+- **Host-phone set-up (recommended): $0/month.** Static hosting, STUN and signalling all fit in free tiers, and TURN stays far inside its free allowance.
+- **Dedicated-server alternative: about $1–3/month.** This assumes a machine that starts when a room opens and stops when idle (Fly.io bills per second). 100 hours at $0.003–0.02/hour is $0.30–2, plus a little egress. The trade-off is a few seconds of cold start when creating a room.
+- **Conclusion:** at this scale cost doesn't decide between the two. The choice comes down to feel and upkeep (see "Why not a dedicated server?").
+
+## Cost estimate at larger scale (for reference)
 Prices were checked on 2026-12-16, and some sources disagree, so they should be verified before committing.
 
 **Recommended set-up, small scale (up to thousands of games a month):**
